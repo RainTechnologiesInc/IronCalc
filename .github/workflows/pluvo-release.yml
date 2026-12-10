@@ -26,8 +26,8 @@ jobs:
             build: |
               set -e &&
               git config --global --add safe.directory /build &&
-              rustup toolchain install 1.90.0 &&
-              rustup default 1.90.0 &&
+              rustup toolchain install 1.99.0 &&
+              rustup default 1.99.0 &&
               corepack enable &&
               corepack prepare pnpm@9.15.4 --activate &&
               pnpm install --frozen-lockfile &&
@@ -38,8 +38,8 @@ jobs:
             build: |
               set -e &&
               git config --global --add safe.directory /build &&
-              rustup toolchain install 1.90.0 &&
-              rustup default 1.90.0 &&
+              rustup toolchain install 1.99.0 &&
+              rustup default 1.99.0 &&
               rustup target add aarch64-unknown-linux-gnu &&
               corepack enable &&
               corepack prepare pnpm@9.15.4 --activate &&
@@ -74,7 +74,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         if: ${{ !matrix.settings.docker }}
         with:
-          toolchain: 1.90.0
+          toolchain: 1.99.0
           targets: ${{ matrix.settings.target }}
       - name: Build in docker
         uses: addnab/docker-run-action@v3
