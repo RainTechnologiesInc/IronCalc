@@ -1,12 +1,13 @@
 name: Pluvo release
-# Builds the Node package for the platforms Pluvo runs on and, for a v*-pluvo.* tag, attaches it
-# to a GitHub release. Pluvo installs it from the release URL; nothing is published to npm.
+# Builds the Node package for the platforms Pluvo runs on on every push to pluvo and, for a
+# v*-pluvo.* tag, attaches it to a GitHub release. Pluvo installs it from the release URL; nothing is published to npm.
 env:
   MACOSX_DEPLOYMENT_TARGET: '10.13'
 permissions:
   contents: write
 'on':
   push:
+    branches: ["pluvo"]
     tags: ["v*-pluvo.*"]
   workflow_dispatch:
 defaults:
