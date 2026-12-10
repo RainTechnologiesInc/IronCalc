@@ -1,6 +1,6 @@
 name: Pluvo release
-# Builds the Node package for the platforms Pluvo runs on on every push to pluvo and, for a
-# v*-pluvo.* tag, attaches it to a GitHub release. Pluvo installs it from the release URL; nothing is published to npm.
+# Builds the Node package for the platforms Pluvo runs on, on every push to pluvo. For a v*-pluvo.*
+# tag it also attaches the package to a GitHub release, which Pluvo installs from by URL.
 env:
   MACOSX_DEPLOYMENT_TARGET: '10.13'
 permissions:
@@ -51,6 +51,12 @@ jobs:
               set -e &&
               pnpm install --frozen-lockfile &&
               pnpm run build --target aarch64-apple-darwin
+          - host: macos-latest
+            target: x86_64-apple-darwin
+            build: |
+              set -e &&
+              pnpm install --frozen-lockfile &&
+              pnpm run build --target x86_64-apple-darwin
     runs-on: ${{ matrix.settings.host }}
     steps:
       - uses: actions/checkout@v7
@@ -87,9 +93,40 @@ jobs:
           name: bindings-${{ matrix.settings.target }}
           path: bindings/nodejs/nodejs.*.node
           if-no-files-found: error
+  # index.js tries nodejs.darwin-universal.node first on macOS, so the Mac binary must have that
+  # name to win over any @ironcalc/nodejs-darwin-universal package still installed.
+  universal-macos:
+    name: universal macOS binary
+    needs: build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Enable pnpm (corepack)
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.4 --activate
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Download macOS binaries
+        uses: actions/download-artifact@v7
+        with:
+          pattern: bindings-*-apple-darwin
+          merge-multiple: true
+          path: bindings/nodejs
+      - name: Combine binaries
+        run: pnpm run universal
+      - name: Upload universal binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: universal-apple-darwin
+          path: bindings/nodejs/nodejs.darwin-universal.node
+          if-no-files-found: error
   package:
     name: package
-    needs: build
+    needs: [build, universal-macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -99,15 +136,20 @@ jobs:
       - name: Download binaries
         uses: actions/download-artifact@v7
         with:
-          pattern: bindings-*
+          pattern: bindings-*-linux-gnu
           merge-multiple: true
+          path: bindings/nodejs
+      - name: Download universal macOS binary
+        uses: actions/download-artifact@v7
+        with:
+          name: universal-apple-darwin
           path: bindings/nodejs
       - name: Pack
         env:
           VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('0.0.0-pluvo.{0}', github.run_number) }}
         run: |
           set -e
-          ls nodejs.linux-x64-gnu.node nodejs.linux-arm64-gnu.node nodejs.darwin-arm64.node
+          ls nodejs.linux-x64-gnu.node nodejs.linux-arm64-gnu.node nodejs.darwin-universal.node
           node -e '
             const fs = require("fs");
             const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
@@ -134,4 +176,4 @@ jobs:
         run: |
           gh release create "${{ github.ref_name }}" dist/*.tgz \
             --title "${{ github.ref_name }}" \
-            --notes "IronCalc ${{ github.ref_name }}: upstream v0.9.1 with the commits on the pluvo branch. Node package for linux-x64-gnu, linux-arm64-gnu and darwin-arm64."
+            --notes "IronCalc ${{ github.ref_name }}: upstream v0.9.1 with the commits on the pluvo branch. Node package for linux-x64-gnu, linux-arm64-gnu and macOS (universal)."
