@@ -14,6 +14,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - name: Rust toolchain of v0.9.1
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.90.0
+          components: clippy, rustfmt
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
       - name: Setup Node
