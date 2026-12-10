@@ -1,0 +1,136 @@
+name: Pluvo release
+# Builds the Node package for the platforms Pluvo runs on and, for a v*-pluvo.* tag, attaches it
+# to a GitHub release. Pluvo installs it from the release URL; nothing is published to npm.
+env:
+  MACOSX_DEPLOYMENT_TARGET: '10.13'
+permissions:
+  contents: write
+'on':
+  push:
+    tags: ["v*-pluvo.*"]
+  workflow_dispatch:
+defaults:
+  run:
+    working-directory: ./bindings/nodejs
+jobs:
+  build:
+    name: build ${{ matrix.settings.target }}
+    strategy:
+      fail-fast: true
+      matrix:
+        settings:
+          - host: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            docker: ghcr.io/napi-rs/napi-rs/nodejs-rust:lts-debian
+            build: |
+              set -e &&
+              git config --global --add safe.directory /build &&
+              rustup toolchain install 1.90.0 &&
+              rustup default 1.90.0 &&
+              corepack enable &&
+              corepack prepare pnpm@9.15.4 --activate &&
+              pnpm install --frozen-lockfile &&
+              pnpm run build --target x86_64-unknown-linux-gnu
+          - host: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            docker: ghcr.io/napi-rs/napi-rs/nodejs-rust:lts-debian-aarch64
+            build: |
+              set -e &&
+              git config --global --add safe.directory /build &&
+              rustup toolchain install 1.90.0 &&
+              rustup default 1.90.0 &&
+              rustup target add aarch64-unknown-linux-gnu &&
+              corepack enable &&
+              corepack prepare pnpm@9.15.4 --activate &&
+              pnpm install --frozen-lockfile &&
+              pnpm run build --target aarch64-unknown-linux-gnu
+          - host: macos-latest
+            target: aarch64-apple-darwin
+            build: |
+              set -e &&
+              pnpm install --frozen-lockfile &&
+              pnpm run build --target aarch64-apple-darwin
+    runs-on: ${{ matrix.settings.host }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Setup node
+        uses: actions/setup-node@v7
+        if: ${{ !matrix.settings.docker }}
+        with:
+          node-version: 24
+      - name: Enable pnpm (corepack)
+        if: ${{ !matrix.settings.docker }}
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.4 --activate
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        if: ${{ !matrix.settings.docker }}
+        with:
+          toolchain: 1.90.0
+          targets: ${{ matrix.settings.target }}
+      - name: Build in docker
+        uses: addnab/docker-run-action@v3
+        if: ${{ matrix.settings.docker }}
+        with:
+          image: ${{ matrix.settings.docker }}
+          options: '--user 0:0 -v ${{ github.workspace }}:/build -w /build/bindings/nodejs'
+          run: ${{ matrix.settings.build }}
+      - name: Build
+        if: ${{ !matrix.settings.docker }}
+        run: ${{ matrix.settings.build }}
+        shell: bash
+      - name: Upload binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: bindings-${{ matrix.settings.target }}
+          path: bindings/nodejs/nodejs.*.node
+          if-no-files-found: error
+  package:
+    name: package
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Download binaries
+        uses: actions/download-artifact@v7
+        with:
+          pattern: bindings-*
+          merge-multiple: true
+          path: bindings/nodejs
+      - name: Pack
+        env:
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('0.0.0-pluvo.{0}', github.run_number) }}
+        run: |
+          set -e
+          ls nodejs.linux-x64-gnu.node nodejs.linux-arm64-gnu.node nodejs.darwin-arm64.node
+          node -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.version = process.env.VERSION.replace(/^v/, "");
+            pkg.files = [...pkg.files, "nodejs.*.node"];
+            delete pkg.scripts;
+            delete pkg.devDependencies;
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+          '
+          mkdir -p ../../dist
+          npm pack --pack-destination ../../dist
+          ls -la ../../dist
+      - name: Upload package
+        uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: dist/*.tgz
+          if-no-files-found: error
+      - name: Release
+        if: ${{ github.ref_type == 'tag' }}
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" dist/*.tgz \
+            --title "${{ github.ref_name }}" \
+            --notes "IronCalc ${{ github.ref_name }}: upstream v0.9.1 with the commits on the pluvo branch. Node package for linux-x64-gnu, linux-arm64-gnu and darwin-arm64."

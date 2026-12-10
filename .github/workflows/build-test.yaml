@@ -2,9 +2,9 @@ name: Build and Test
 
 on:
   push:
-    branches: ["main"]
+    branches: ["pluvo"]
   pull_request:
-    branches: ["main"]
+    branches: ["pluvo"]
 
 env:
   CARGO_TERM_COLOR: always
