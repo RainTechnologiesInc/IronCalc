@@ -46,6 +46,7 @@ use crate::calc_result::CalcResult;
 use crate::constants::{LAST_COLUMN, LAST_ROW};
 use crate::expressions::token::Error;
 use crate::expressions::types::CellReferenceIndex;
+use crate::functions::criteria_index::{CriteriaIndex, CriteriaIndexKey};
 use crate::model::Model;
 use crate::types::{ArrayKind, Cell, Worksheet};
 
@@ -400,6 +401,10 @@ pub(crate) struct Evaluation {
     /// Finding it walks every cell of the sheet, so it is found once a pass,
     /// and kept up to date as the pass writes cells (`note_cells_written`).
     pub(crate) used_areas: HashMap<u32, (i32, i32)>,
+    /// The criteria indexes of the current pass (`Model::criteria_index`).
+    pub(crate) criteria_indexes: HashMap<CriteriaIndexKey, Arc<CriteriaIndex>>,
+    /// The blocks the current pass has asked for an index once.
+    pub(crate) criteria_index_requests: HashSet<CriteriaIndexKey>,
     /// Set when the current pass must be abandoned. Every evaluation in
     /// progress then returns without storing anything.
     pub(crate) restart: Option<Restart>,
@@ -469,6 +474,8 @@ impl Default for Evaluation {
             seen: HashMap::default(),
             seen_ranges: Vec::new(),
             used_areas: HashMap::new(),
+            criteria_indexes: HashMap::new(),
+            criteria_index_requests: HashSet::new(),
             restart: None,
             in_pass: false,
             restarts_in_last_evaluation: 0,
@@ -699,6 +706,8 @@ impl<'a> Model<'a> {
         state.seen_ranges.clear();
         // What an abandoned pass wrote is undone before the next one starts.
         state.used_areas.clear();
+        state.criteria_indexes.clear();
+        state.criteria_index_requests.clear();
         state.restart = None;
         state.depth = 0;
         state.unwinding = false;
